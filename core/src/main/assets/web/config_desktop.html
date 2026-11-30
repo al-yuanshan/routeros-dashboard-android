@@ -304,6 +304,111 @@
       background: #f8fafc;
       cursor: pointer;
     }
+    .field-full {
+      grid-column: 1 / -1;
+    }
+    .field-disabled {
+      opacity: 0.45;
+      pointer-events: none;
+    }
+    .range-control {
+      width: 100%;
+      height: 44px;
+      box-sizing: border-box;
+      display: grid;
+      grid-template-columns: 1fr 72px auto;
+      align-items: center;
+      gap: 10px;
+      padding: 0 14px 0 44px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      background: #ffffff;
+    }
+    .range-slider {
+      width: 100%;
+      height: 6px;
+      padding: 0;
+      border: 0;
+      box-shadow: none;
+      accent-color: #0f172a;
+      cursor: pointer;
+      background: transparent;
+    }
+    .range-slider:focus {
+      box-shadow: none;
+    }
+    .range-number {
+      width: 100%;
+      height: 30px;
+      padding: 0 6px;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      text-align: center;
+      font-size: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: #f8fafc;
+    }
+    .range-unit {
+      font-size: 13px;
+      color: #64748b;
+      font-weight: 500;
+    }
+    .toggle-row {
+      width: 100%;
+      height: 44px;
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px 0 44px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      background: #ffffff;
+    }
+    .toggle-status {
+      font-size: 14px;
+      color: #334155;
+      font-weight: 500;
+    }
+    .toggle-switch {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      cursor: pointer;
+    }
+    .toggle-input {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+      padding: 0;
+      border: 0;
+    }
+    .toggle-track {
+      width: 44px;
+      height: 24px;
+      border-radius: 999px;
+      background: #cbd5e1;
+      position: relative;
+      transition: background 0.2s;
+    }
+    .toggle-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #ffffff;
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+      transition: transform 0.2s;
+    }
+    .toggle-input:checked + .toggle-track {
+      background: #0f172a;
+    }
+    .toggle-input:checked + .toggle-track .toggle-thumb {
+      transform: translateX(20px);
+    }
     .action-footer {
       display: flex;
       align-items: center;
@@ -555,13 +660,33 @@
     const hashMatch=location.hash.match(/^#tab-(\d+)$/);
     if(hashMatch) switchTab(Number(hashMatch[1]));
 
+    function syncDependentFields() {
+      document.querySelectorAll('.toggle-input[data-key]').forEach(toggle => {
+        const status = toggle.closest('.toggle-row')?.querySelector('.toggle-status');
+        if (status) status.textContent = toggle.checked ? '已开启' : '已关闭';
+        document.querySelectorAll('.field-group[data-depends-on="' + toggle.dataset.key + '"]').forEach(group => {
+          group.classList.toggle('field-disabled', !toggle.checked);
+        });
+      });
+    }
+    document.querySelectorAll('.toggle-input[data-key]').forEach(toggle => {
+      toggle.addEventListener('change', syncDependentFields);
+    });
+    syncDependentFields();
+
     refreshDeviceStatus();
     setInterval(refreshDeviceStatus,30000);
 
     document.getElementById('save').onclick=async()=>{
       const data={};
       document.querySelectorAll('[data-key]').forEach(el=>{
-        data[el.dataset.key]=el.type==='number'?Number(el.value):el.value;
+        if (el.type === 'checkbox') {
+          data[el.dataset.key] = el.checked;
+        } else if (el.type === 'number' || el.type === 'range') {
+          data[el.dataset.key] = Number(el.value);
+        } else {
+          data[el.dataset.key] = el.value;
+        }
       });
       document.getElementById('message').innerHTML='正在保存...';
       try {

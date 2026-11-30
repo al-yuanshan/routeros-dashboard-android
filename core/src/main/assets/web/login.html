@@ -7,95 +7,543 @@
   <title>{{TITLE}}</title>
   <style>
     :root {
-      --ink: #0f172a;
-      --muted: #64748b;
-      --line: #cbd5e1;
-      --danger: #b91c1c;
+      --ink: #f5f5f7;
+      --ink-secondary: #d4d4d8;
+      --muted: #a1a1aa;
+      --glass-bg: rgba(15, 18, 26, 0.62);
+      --glass-border: rgba(255, 255, 255, 0.14);
+      --glass-highlight: rgba(255, 255, 255, 0.18);
+      --input-bg: rgba(8, 10, 16, 0.56);
+      --input-border: rgba(255, 255, 255, 0.14);
+      --accent: #0a84ff;
+      --accent-soft: rgba(10, 132, 255, 0.28);
+      --success-bg: #16a34a;
+      --danger: #ff6961;
+      --danger-soft: rgba(255, 69, 58, 0.16);
+      --danger-border: rgba(255, 69, 58, 0.38);
     }
-    * { box-sizing: border-box; }
-    body {
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
       margin: 0;
-      min-height: 100vh;
+      padding: 0;
+      background-color: #0b0e17;
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Full-bleed Wallpaper (with dark silk gradient fallback when no wallpaper) */
+    body {
+      position: relative;
+      min-height: 100dvh;
+      background-image:
+        url('/login-bg'),
+        radial-gradient(ellipse 80% 70% at 20% 25%, #1d3557 0%, transparent 60%),
+        radial-gradient(ellipse 75% 65% at 85% 75%, #2b1d42 0%, transparent 60%),
+        linear-gradient(135deg, #0b0e17 0%, #111827 50%, #090d16 100%);
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
+    }
+
+    /* Directional Scrim: keeps left wallpaper vivid, darkens right third for card legibility */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background: linear-gradient(
+        105deg,
+        rgba(6, 8, 13, 0.22) 0%,
+        rgba(6, 8, 13, 0.42) 52%,
+        rgba(6, 8, 13, 0.72) 100%
+      );
+    }
+
+    .stage {
+      position: relative;
+      z-index: 1;
+      min-height: 100dvh;
+      display: flex;
+      justify-content: space-between;
+      align-items: stretch;
+      gap: 40px;
+      padding: 40px 6vw;
+    }
+
+    /* Left Open Area: Bottom-left Clock & Date */
+    .hero-side {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+    }
+
+    .clock-block {
+      max-width: 480px;
+      text-shadow: 0 2px 16px rgba(0, 0, 0, 0.55);
+    }
+
+    .clock-time {
+      font-size: clamp(52px, 6vw, 76px);
+      font-weight: 300;
+      line-height: 1;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      color: #ffffff;
+    }
+
+    .clock-date {
+      margin-top: 10px;
+      font-size: 17px;
+      font-weight: 500;
+      color: rgba(245, 245, 247, 0.88);
+    }
+
+    /* Right Third: Frosted-Glass Login Card */
+    .auth-side {
       display: flex;
       align-items: center;
-      justify-content: center;
-      padding: 24px;
+      justify-content: flex-end;
+      flex-shrink: 0;
+    }
+
+    .auth-card {
+      width: 390px;
+      padding: 34px 30px 30px;
+      border-radius: 22px;
+      background: var(--glass-bg);
+      backdrop-filter: blur(28px) saturate(145%);
+      -webkit-backdrop-filter: blur(28px) saturate(145%);
+      border: 1px solid var(--glass-border);
+      box-shadow:
+        inset 0 1px 0 var(--glass-highlight),
+        0 28px 64px -16px rgba(0, 0, 0, 0.72);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
       color: var(--ink);
-      font-family: system-ui, -apple-system, "PingFang SC", sans-serif;
-      background:
-        radial-gradient(circle at 15% 20%, #e0f2fe 0, transparent 45%),
-        radial-gradient(circle at 85% 80%, #fef3c7 0, transparent 40%),
-        #f8fafc;
     }
-    .card {
+
+    .subtitle {
+      margin: 6px 0 24px;
+      font-size: 13.5px;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+
+    .field-label {
+      display: block;
+      margin-bottom: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+    }
+
+    .input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .input-icon {
+      position: absolute;
+      left: 14px;
+      display: flex;
+      align-items: center;
+      color: var(--muted);
+      pointer-events: none;
+    }
+
+    .input-icon svg {
+      width: 18px;
+      height: 18px;
+    }
+
+    .code-input {
       width: 100%;
-      max-width: 380px;
-      padding: 32px 28px;
-      background: #fff;
-      border: 1px solid #e2e8f0;
-      border-radius: 14px;
-      box-shadow: 0 20px 45px -25px rgba(15, 23, 42, .35);
+      height: 48px;
+      padding: 0 48px 0 42px;
+      border: 1px solid var(--input-border);
+      border-radius: 12px;
+      background: var(--input-bg);
+      color: var(--ink);
+      font-size: 17px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      letter-spacing: 0.18em;
+      outline: none;
+      transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
     }
-    .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 22px; }
-    .logo-wrapper {
-      display: flex; align-items: center; justify-content: center;
-      width: 34px; height: 34px; border-radius: 8px;
-      background: #000; color: #fff; flex-shrink: 0;
+
+    .code-input::placeholder {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+      font-size: 14.5px;
+      letter-spacing: normal;
+      color: var(--muted);
     }
-    .app-logo { width: 18px; height: auto; max-height: 20px; }
-    h1 { margin: 0; font-size: 17px; }
-    p { margin: 0 0 18px; color: var(--muted); font-size: 14px; line-height: 1.6; }
-    input {
-      width: 100%; height: 48px; padding: 0 14px;
-      border: 1px solid var(--line); border-radius: 8px;
-      font-size: 18px; letter-spacing: .2em; outline: none;
+
+    .code-input:focus {
+      border-color: var(--accent);
+      background: rgba(8, 10, 16, 0.82);
+      box-shadow: 0 0 0 3px var(--accent-soft);
     }
-    input:focus { border-color: #000; }
-    button {
-      width: 100%; height: 48px; margin-top: 14px;
-      border: 0; border-radius: 8px; background: #000; color: #fff;
-      font-size: 15px; font-weight: 600; cursor: pointer;
+
+    .code-input[aria-invalid="true"] {
+      border-color: var(--danger);
+      box-shadow: 0 0 0 3px var(--danger-soft);
     }
-    button:disabled { opacity: .6; cursor: wait; }
-    #message { min-height: 20px; margin-top: 12px; color: var(--danger); font-size: 13px; }
+
+    .toggle-vis {
+      position: absolute;
+      right: 2px;
+      width: 44px;
+      height: 44px;
+      padding: 0;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: color 0.15s ease, background 0.15s ease;
+    }
+
+    .toggle-vis:hover {
+      color: var(--ink);
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .toggle-vis:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+
+    .toggle-vis svg {
+      width: 19px;
+      height: 19px;
+    }
+
+    .alert {
+      display: none;
+      align-items: flex-start;
+      gap: 8px;
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--danger-soft);
+      border: 1px solid var(--danger-border);
+      color: var(--danger);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .alert.show {
+      display: flex;
+    }
+
+    .alert svg {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .btn-submit {
+      width: 100%;
+      height: 48px;
+      margin-top: 16px;
+      border: 0;
+      border-radius: 12px;
+      background: var(--ink);
+      color: #0b0d12;
+      font-size: 15px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      cursor: pointer;
+      box-shadow: 0 6px 20px -6px rgba(245, 245, 247, 0.35);
+      transition: transform 0.15s ease, opacity 0.2s ease, background 0.2s ease;
+    }
+
+    .btn-submit:hover:not(:disabled) {
+      opacity: 0.92;
+    }
+
+    .btn-submit:active:not(:disabled) {
+      transform: scale(0.985);
+    }
+
+    .btn-submit:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .btn-submit:disabled {
+      opacity: 0.7;
+      cursor: wait;
+    }
+
+    .btn-submit.success {
+      background: var(--success-bg);
+      color: #ffffff;
+      box-shadow: 0 8px 24px -6px rgba(22, 163, 74, 0.55);
+    }
+
+    .spinner {
+      width: 16px;
+      height: 16px;
+      border: 2px solid currentColor;
+      border-right-color: transparent;
+      border-radius: 50%;
+      display: none;
+      animation: spin 0.75s linear infinite;
+    }
+
+    .btn-submit.loading .spinner {
+      display: inline-block;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20%, 60% { transform: translateX(-5px); }
+      40%, 80% { transform: translateX(5px); }
+    }
+
+    .shake {
+      animation: shake 0.32s ease;
+    }
+
+    /* Mobile Layout: Brand/Clock Top, Card Docked at Bottom */
+    @media (max-width: 859px) {
+      body::before {
+        background: linear-gradient(
+          180deg,
+          rgba(6, 8, 13, 0.35) 0%,
+          rgba(6, 8, 13, 0.60) 45%,
+          rgba(6, 8, 13, 0.84) 100%
+        );
+      }
+
+      .stage {
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 24px;
+        padding: 20px 16px 24px;
+      }
+
+      .hero-side {
+        flex: 0;
+        gap: 18px;
+      }
+
+      .clock-time {
+        font-size: 44px;
+      }
+
+      .clock-date {
+        margin-top: 6px;
+        font-size: 15px;
+      }
+
+      .auth-side {
+        width: 100%;
+        justify-content: center;
+      }
+
+      .auth-card {
+        width: 100%;
+        padding: 26px 22px 24px;
+        border-radius: 20px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
   </style>
 </head>
 <body>
-  <form class="card" id="loginForm">
-    <div class="brand">
-      <div class="logo-wrapper">{{LOGO_SVG}}</div>
-      <h1>{{TITLE}}</h1>
-    </div>
-    <p>请输入访问码。未连接 RouterOS 或 App 启动后的前 3 分钟内，访问码会显示在监控屏顶部。</p>
-    <input id="code" type="password" inputmode="numeric" autocomplete="current-password"
-           placeholder="访问码" maxlength="32" required autofocus>
-    <button id="submit" type="submit">进入配置</button>
-    <div id="message" role="alert"></div>
-  </form>
+  <div class="stage">
+    <section class="hero-side">
+      <div class="clock-block">
+        <div class="clock-time" id="clockTime">--:--</div>
+        <div class="clock-date" id="clockDate">--月--日</div>
+      </div>
+    </section>
+
+    <main class="auth-side">
+      <form class="auth-card" id="loginForm" novalidate>
+        <h1>访问验证</h1>
+        <p class="subtitle">请输入监控屏上的访问码以进入配置</p>
+
+        <label class="field-label" for="code">访问码</label>
+        <div class="input-wrap">
+          <span class="input-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+          </span>
+          <input
+            id="code"
+            class="code-input"
+            type="password"
+            enterkeyhint="go"
+            autocomplete="one-time-code"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck="false"
+            data-1p-ignore="true"
+            data-lpignore="true"
+            placeholder="6–32 位访问码"
+            maxlength="32"
+            required
+            autofocus
+          >
+          <button
+            id="toggleVis"
+            type="button"
+            class="toggle-vis"
+            aria-label="显示访问码"
+            aria-pressed="false"
+          >
+            <svg id="eyeOpen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+            <svg id="eyeClosed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none;">
+              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+              <line x1="1" y1="1" x2="23" y2="23"></line>
+            </svg>
+          </button>
+        </div>
+
+        <div id="message" class="alert" role="alert" aria-live="assertive">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="8" x2="12" y2="12"></line>
+            <line x1="12" y1="16" x2="12.01" y2="16"></line>
+          </svg>
+          <span id="messageText"></span>
+        </div>
+
+        <button id="submit" class="btn-submit" type="submit">
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="submitText">进入配置</span>
+        </button>
+      </form>
+    </main>
+  </div>
+
   <script>
-    document.getElementById('loginForm').onsubmit = async (event) => {
+    const clockTime = document.getElementById('clockTime');
+    const clockDate = document.getElementById('clockDate');
+    const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+    function updateClock() {
+      const d = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      clockTime.textContent = pad(d.getHours()) + ':' + pad(d.getMinutes());
+      clockDate.textContent = (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + weekdays[d.getDay()];
+    }
+    updateClock();
+    setInterval(updateClock, 10000);
+
+    const form = document.getElementById('loginForm');
+    const codeInput = document.getElementById('code');
+    const toggleBtn = document.getElementById('toggleVis');
+    const eyeOpen = document.getElementById('eyeOpen');
+    const eyeClosed = document.getElementById('eyeClosed');
+    const submitBtn = document.getElementById('submit');
+    const submitText = document.getElementById('submitText');
+    const messageBox = document.getElementById('message');
+    const messageText = document.getElementById('messageText');
+
+    function showError(text) {
+      messageText.textContent = text;
+      messageBox.classList.add('show');
+      codeInput.setAttribute('aria-invalid', 'true');
+      form.classList.remove('shake');
+      void form.offsetWidth;
+      form.classList.add('shake');
+      codeInput.focus();
+      codeInput.select();
+    }
+
+    function clearError() {
+      messageBox.classList.remove('show');
+      messageText.textContent = '';
+      codeInput.removeAttribute('aria-invalid');
+    }
+
+    toggleBtn.addEventListener('click', () => {
+      const showing = codeInput.type === 'text';
+      codeInput.type = showing ? 'password' : 'text';
+      eyeOpen.style.display = showing ? 'block' : 'none';
+      eyeClosed.style.display = showing ? 'none' : 'block';
+      toggleBtn.setAttribute('aria-pressed', showing ? 'false' : 'true');
+      toggleBtn.setAttribute('aria-label', showing ? '显示访问码' : '隐藏访问码');
+      codeInput.focus();
+    });
+
+    codeInput.addEventListener('input', clearError);
+
+    form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      const button = document.getElementById('submit');
-      const message = document.getElementById('message');
-      button.disabled = true;
-      message.textContent = '';
+      if (!codeInput.value) {
+        showError('请输入访问码');
+        return;
+      }
+
+      clearError();
+      submitBtn.disabled = true;
+      submitBtn.classList.add('loading');
+      submitText.textContent = '验证中...';
+
       try {
         const response = await fetch('/api/login', {
           method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({code: document.getElementById('code').value})
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: codeInput.value })
         });
         const result = await response.json();
         if (result.success) {
+          submitBtn.classList.remove('loading');
+          submitBtn.classList.add('success');
+          submitText.textContent = '验证通过，正在进入...';
           location.replace('/');
           return;
         }
-        message.textContent = result.message || '验证失败';
+        showError(result.message || '访问码错误，请重试');
       } catch (e) {
-        message.textContent = '请求失败，请检查网络连接';
+        showError('请求失败，请检查网络连接后重试');
       }
-      button.disabled = false;
-    };
+
+      submitBtn.disabled = false;
+      submitBtn.classList.remove('loading');
+      submitText.textContent = '进入配置';
+    });
   </script>
 </body>
 </html>

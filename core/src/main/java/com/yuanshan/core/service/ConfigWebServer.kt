@@ -94,6 +94,7 @@ class ConfigWebServer(
         when {
             session.uri == "/api/login" && session.method == Method.POST -> return login(session)
             session.uri == "/api/logout" && session.method == Method.POST -> return logout(session)
+            session.uri == "/login-bg" && session.method == Method.GET -> return serveWallpaper()
         }
 
         if (!isAuthenticated(session)) {
@@ -542,17 +543,12 @@ class ConfigWebServer(
         val showWallpaper: Boolean = false,
     ) {
         CONNECTION(
-            "设备连接", "RouterOS API 地址与登录凭据，修改后会重新连接设备。", "conn", "连接设置",
-            setOf("host", "port", "username", "password", "version", "community", "authPassword",
-                "privPassword", "url", "token", "tokenHeaderType"),
+            "设备连接", "RouterOS API 地址与登录凭据，修改后会重新连接设备。", "conn", "连接",
+            setOf("host", "port", "username", "password"),
         ),
         MONITORING(
-            "采集与探测", "数据刷新频率与链路质量探测目标，修改后无需重新连接。", "mon", "监控设置",
+            "采集与探测", "数据刷新频率与链路质量探测目标，修改后无需重新连接。", "mon", "监控",
             setOf("pingTarget", "refreshInterval"),
-        ),
-        BANDWIDTH(
-            "签约带宽", "用于计算上下行占用率，填 0 表示不显示占用率。", "bandwidth", "监控设置",
-            setOf("wanDownMbps", "wanUpMbps"),
         ),
         BRIGHTNESS(
             "屏幕亮度", "日间亮度与夜间定时调暗，夜间时段支持跨零点。", "brightness", "显示",
@@ -574,6 +570,12 @@ class ConfigWebServer(
         }
     }
 
+    private data class MobileTabGroup(
+        val title: String,
+        val icon: String,
+        val cards: List<Section>,
+    )
+
     /** PC 端：每个分类一个 tab；外观 tab 即使没有字段也要展示壁纸设置。 */
     private fun getDesktopSections(): List<Section> {
         val byTab = allFields().groupBy { ConfigTab.of(it.key) }
@@ -584,21 +586,23 @@ class ConfigWebServer(
         }
     }
 
-    /** 手机端：按 [ConfigTab.mobileGroup] 合并为少量分组。 */
-    private fun getSections(): List<Section> {
+    /** 手机端：按 [ConfigTab.mobileGroup] 分组，每个子分类保留为独立卡片，避免长表单混杂。 */
+    private fun getMobileTabGroups(): List<MobileTabGroup> {
         val byTab = allFields().groupBy { ConfigTab.of(it.key) }
         return ConfigTab.entries.groupBy { it.mobileGroup }.mapNotNull { (group, tabs) ->
-            val fields = tabs.flatMap { byTab[it].orEmpty() }
-            val showWallpaper = tabs.any { it.showWallpaper }
-            if (fields.isEmpty() && !showWallpaper) return@mapNotNull null
-            Section(group, getSectionIconSvg(tabs.first().iconType), fields, showWallpaper = showWallpaper)
+            val cards = tabs.mapNotNull { tab ->
+                val fields = byTab[tab].orEmpty()
+                if (fields.isEmpty() && !tab.showWallpaper) return@mapNotNull null
+                Section(tab.title, getSectionIconSvg(tab.iconType), fields, tab.description, tab.showWallpaper)
+            }
+            if (cards.isEmpty()) return@mapNotNull null
+            MobileTabGroup(group, getSectionIconSvg(tabs.first().iconType), cards)
         }
     }
 
     private fun getSectionIconSvg(type: String): String = when (type) {
         "conn" -> """<svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>"""
         "mon" -> """<svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>"""
-        "bandwidth" -> """<svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 14l4-4"></path><path d="M3.34 19a10 10 0 1 1 17.32 0"></path></svg>"""
         "brightness" -> """<svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg>"""
         "appearance" -> """<svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="M21 15l-5-5L5 21"></path></svg>"""
         "security" -> """<svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>"""
@@ -606,58 +610,104 @@ class ConfigWebServer(
     }
 
     private fun getFieldIconSvg(key: String): String = when (key) {
-        "host", "url" -> """<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect><rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect><line x1="6" y1="6" x2="6.01" y2="6"></line><line x1="6" y1="18" x2="6.01" y2="18"></line></svg>"""
+        "host" -> """<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect><rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect><line x1="6" y1="6" x2="6.01" y2="6"></line><line x1="6" y1="18" x2="6.01" y2="18"></line></svg>"""
         "port" -> """<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="9" x2="20" y2="9"></line><line x1="4" y1="15" x2="20" y2="15"></line><line x1="9" y1="4" x2="9" y2="20"></line><line x1="15" y1="4" x2="15" y2="20"></line></svg>"""
         "username" -> """<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>"""
-        "password", "community", "authPassword", "privPassword", "token", ACCESS_CODE_FIELD_KEY -> """<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>"""
+        "password", ACCESS_CODE_FIELD_KEY -> """<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>"""
         "pingTarget" -> """<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle></svg>"""
         "refreshInterval" -> """<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>"""
         "screenBrightness", "brightnessScheduleEnabled", "nightBrightness" -> """<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>"""
         "nightBrightnessStart", "nightBrightnessEnd" -> """<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>"""
-        "dashboardStyle", "tokenHeaderType", "version", "primaryTextColor", "secondaryTextColor" -> """<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 14.7255 3.09032 17.1962 4.85857 19C5.03444 19.1759 5.0975 19.4328 5.01955 19.6787C4.693 20.7083 5.462 21.7587 6.53805 21.7587C6.73715 21.7587 6.93175 21.6881 7.08643 21.5583C8.42398 20.4359 10.1332 20 12 22Z"></path><circle cx="7.5" cy="10.5" r="1.5"></circle><circle cx="11.5" cy="7.5" r="1.5"></circle><circle cx="16.5" cy="9.5" r="1.5"></circle></svg>"""
+        "primaryTextColor", "secondaryTextColor" -> """<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 14.7255 3.09032 17.1962 4.85857 19C5.03444 19.1759 5.0975 19.4328 5.01955 19.6787C4.693 20.7083 5.462 21.7587 6.53805 21.7587C6.73715 21.7587 6.93175 21.6881 7.08643 21.5583C8.42398 20.4359 10.1332 20 12 22Z"></path><circle cx="7.5" cy="10.5" r="1.5"></circle><circle cx="11.5" cy="7.5" r="1.5"></circle><circle cx="16.5" cy="9.5" r="1.5"></circle></svg>"""
         else -> """<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="16"></line><line x1="8" y1="12" x2="16" y2="12"></line></svg>"""
     }
 
     private fun renderControl(field: ConfigField): String {
-        return if (field.type == "color") {
-            val customColor = CommonConfig.normalizeHexColor(field.value.toString()).orEmpty()
-            val pickerColor = customColor.ifEmpty {
-                if (field.key == "primaryTextColor") "#F5F5F7" else "#AEAEB2"
+        return when {
+            field.type == "toggle" -> {
+                val checked = field.value.toString().toBooleanStrictOrNull() == true
+                val checkedAttr = if (checked) " checked" else ""
+                val statusText = if (checked) "已开启" else "已关闭"
+                "<div class=\"toggle-row\">" +
+                    "<span class=\"toggle-status\">$statusText</span>" +
+                    "<label class=\"toggle-switch\" aria-label=\"${escapeHtml(field.label)}\">" +
+                        "<input class=\"toggle-input\" data-key=\"${escapeHtml(field.key)}\" type=\"checkbox\"$checkedAttr>" +
+                        "<span class=\"toggle-track\"><span class=\"toggle-thumb\"></span></span>" +
+                    "</label>" +
+                "</div>"
             }
-            "<div class=\"color-control\">" +
-                "<input class=\"color-picker\" type=\"color\" value=\"$pickerColor\" " +
-                    "aria-label=\"${escapeHtml(field.label)}\" " +
-                    "oninput=\"this.nextElementSibling.value=this.value.toUpperCase()\">" +
-                "<input class=\"color-hex\" data-key=\"${escapeHtml(field.key)}\" type=\"text\" " +
-                    "value=\"$customColor\" placeholder=\"自动\" maxlength=\"7\" spellcheck=\"false\" " +
-                    "oninput=\"if(/^#[0-9a-fA-F]{6}$/.test(this.value)){this.previousElementSibling.value=this.value}\">" +
-                "<button class=\"color-auto\" type=\"button\" " +
-                    "onclick=\"this.previousElementSibling.value=''\">自动</button>" +
-            "</div>"
-        } else if (field.type == "select") {
-            val options = field.options.joinToString("") { option ->
-                val selected = if (option.value == field.value.toString()) " selected" else ""
-                "<option value=\"${escapeHtml(option.value)}\"$selected>${escapeHtml(option.label)}</option>"
+
+            field.type == "range" -> {
+                val num = (field.value.toString().toDoubleOrNull()?.toInt() ?: 100).coerceIn(1, 100)
+                "<div class=\"range-control\">" +
+                    "<input class=\"range-slider\" type=\"range\" min=\"1\" max=\"100\" value=\"$num\" " +
+                        "aria-label=\"${escapeHtml(field.label)}\" " +
+                        "oninput=\"this.nextElementSibling.value=this.value\">" +
+                    "<input class=\"range-number\" data-key=\"${escapeHtml(field.key)}\" type=\"number\" " +
+                        "inputmode=\"numeric\" min=\"1\" max=\"100\" value=\"$num\" " +
+                        "oninput=\"var v=Math.max(1,Math.min(100,Number(this.value)||1));this.previousElementSibling.value=v\">" +
+                    "<span class=\"range-unit\">%</span>" +
+                "</div>"
             }
-            "<select data-key=\"${escapeHtml(field.key)}\">$options</select>"
-        } else if (field.isSecret) {
-            // 不把已保存的密钥写进 HTML，留空提交即保持原值。
-            "<input data-key=\"${escapeHtml(field.key)}\" type=\"password\" value=\"\" " +
-                "placeholder=\"已隐藏，留空保持不变\" autocomplete=\"new-password\">"
-        } else {
-            val escapedValue = escapeHtml(field.value.toString())
-            "<input data-key=\"${escapeHtml(field.key)}\" type=\"${escapeHtml(field.type)}\" value=\"$escapedValue\">"
+
+            field.type == "color" -> {
+                val customColor = CommonConfig.normalizeHexColor(field.value.toString()).orEmpty()
+                val pickerColor = customColor.ifEmpty {
+                    if (field.key == "primaryTextColor") "#F5F5F7" else "#AEAEB2"
+                }
+                "<div class=\"color-control\">" +
+                    "<input class=\"color-picker\" type=\"color\" value=\"$pickerColor\" " +
+                        "aria-label=\"${escapeHtml(field.label)}\" " +
+                        "oninput=\"this.nextElementSibling.value=this.value.toUpperCase()\">" +
+                    "<input class=\"color-hex\" data-key=\"${escapeHtml(field.key)}\" type=\"text\" " +
+                        "value=\"$customColor\" placeholder=\"自动\" maxlength=\"7\" spellcheck=\"false\" " +
+                        "oninput=\"if(/^#[0-9a-fA-F]{6}$/.test(this.value)){this.previousElementSibling.value=this.value}\">" +
+                    "<button class=\"color-auto\" type=\"button\" " +
+                        "onclick=\"this.previousElementSibling.value=''\">自动</button>" +
+                "</div>"
+            }
+
+            field.type == "select" -> {
+                val options = field.options.joinToString("") { option ->
+                    val selected = if (option.value == field.value.toString()) " selected" else ""
+                    "<option value=\"${escapeHtml(option.value)}\"$selected>${escapeHtml(option.label)}</option>"
+                }
+                "<select data-key=\"${escapeHtml(field.key)}\">$options</select>"
+            }
+
+            field.isSecret -> {
+                // 不把已保存的密钥写进 HTML，留空提交即保持原值。
+                "<input data-key=\"${escapeHtml(field.key)}\" type=\"password\" value=\"\" " +
+                    "placeholder=\"已隐藏，留空保持不变\" autocomplete=\"new-password\">"
+            }
+
+            else -> {
+                val escapedValue = escapeHtml(field.value.toString())
+                val inputModeAttr = if (field.type == "number") " inputmode=\"numeric\"" else ""
+                "<input data-key=\"${escapeHtml(field.key)}\" type=\"${escapeHtml(field.type)}\"$inputModeAttr value=\"$escapedValue\">"
+            }
         }
     }
 
-    private fun renderFieldGroup(field: ConfigField): String =
-        "<div class=\"field-group\">" +
+    private fun renderFieldGroup(field: ConfigField): String {
+        val layoutClass = when {
+            field.type == "toggle" || field.type == "range" -> " field-full"
+            field.key == "nightBrightnessStart" || field.key == "nightBrightnessEnd" -> " field-half"
+            else -> ""
+        }
+        val dependsAttr = when (field.key) {
+            "nightBrightness", "nightBrightnessStart", "nightBrightnessEnd" ->
+                " data-depends-on=\"brightnessScheduleEnabled\""
+            else -> ""
+        }
+        return "<div class=\"field-group$layoutClass\"$dependsAttr>" +
             "<label class=\"field-label\">${escapeHtml(field.label)}</label>" +
             "<div class=\"input-wrapper\">" +
                 "<span class=\"input-icon\">${getFieldIconSvg(field.key)}</span>" +
                 renderControl(field) +
             "</div>" +
         "</div>"
+    }
 
     private fun renderWallpaperControlsHtml(): String =
         "<div class=\"wallpaper-box\">" +
@@ -720,21 +770,40 @@ class ConfigWebServer(
     }
 
     private fun renderMobilePage(): String {
-        val sections = getSections()
-        val sectionsHtml = sections.mapIndexed { index, section ->
+        val groups = getMobileTabGroups()
+        val sectionsHtml = groups.mapIndexed { index, group ->
             val activeClass = if (index == 0) " active" else ""
-            val fieldsHtml = section.fields.joinToString("\n") { renderFieldGroup(it) }
-            val extraHtml = if (section.showWallpaper) renderWallpaperControlsHtml() else ""
-            "<div class=\"form-section$activeClass\" id=\"section-$index\">" +
-                "<h2 class=\"section-title\">${section.icon}${escapeHtml(section.title)}</h2>" +
-                fieldsHtml +
-                extraHtml +
+            val cardsHtml = group.cards.joinToString("\n") { card ->
+                val fieldsHtml = card.fields.joinToString("\n") { renderFieldGroup(it) }
+                val gridHtml = if (fieldsHtml.isEmpty()) "" else "<div class=\"mobile-fields-grid\">$fieldsHtml</div>"
+                val extraHtml = if (card.showWallpaper) renderWallpaperControlsHtml() else ""
+                val descHtml = if (card.description.isNotBlank()) {
+                    "<p class=\"card-desc\">${escapeHtml(card.description)}</p>"
+                } else {
+                    ""
+                }
+                "<section class=\"mobile-card\">" +
+                    "<div class=\"card-head\">" +
+                        "<h2 class=\"section-title\">${card.icon}${escapeHtml(card.title)}</h2>" +
+                        descHtml +
+                    "</div>" +
+                    gridHtml +
+                    extraHtml +
+                "</section>"
+            }
+            "<div class=\"form-section$activeClass\" id=\"section-$index\" role=\"tabpanel\">" +
+                cardsHtml +
             "</div>"
         }.joinToString("\n")
 
-        val tabButtonsHtml = sections.mapIndexed { index, section ->
+        val tabButtonsHtml = groups.mapIndexed { index, group ->
             val activeClass = if (index == 0) " active" else ""
-            "<button class=\"tab-btn$activeClass\" onclick=\"switchTab($index)\">${escapeHtml(section.title)}</button>"
+            val selected = if (index == 0) "true" else "false"
+            "<button type=\"button\" class=\"tab-btn$activeClass\" role=\"tab\" aria-selected=\"$selected\" " +
+                "data-tab=\"$index\" onclick=\"switchTab($index)\">" +
+                group.icon +
+                "<span class=\"tab-label\">${escapeHtml(group.title)}</span>" +
+            "</button>"
         }.joinToString("\n")
 
         return loadAssetTemplate(ASSET_MOBILE_TEMPLATE)
