@@ -25,15 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.DeveloperBoard
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
@@ -52,7 +43,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,8 +59,10 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -115,9 +108,31 @@ fun RouterOsCompactAppleScreen(
     val baseColors = AppleRouterOsColors.withTextOverrides(primaryTextColor, secondaryTextColor)
     RouterOsThemeProvider(colors = baseColors) {
         val backdrop = remember(wallpaper) { wallpaper?.let(::GlassBackdrop) }
+        var rootSize by remember(backdrop) { mutableStateOf(IntSize.Zero) }
+        val screenLuminance = remember(backdrop, rootSize) {
+            if (backdrop == null || rootSize.width <= 0 || rootSize.height <= 0) {
+                null
+            } else {
+                backdrop.fullScreenLuminance(rootSize)
+            }
+        }
+        val primaryTextArgb = primaryTextColor?.toArgb()
+        var screenTone by remember(backdrop, primaryTextArgb) { mutableStateOf(GlassTone.Dark) }
+        if (screenLuminance != null) {
+            val nextTone = chooseScreenGlassTone(screenLuminance, primaryTextArgb, screenTone)
+            if (nextTone != screenTone) {
+                screenTone = nextTone
+            }
+        }
+        val screenTintAlpha = remember(screenLuminance, screenTone, cardTransparencyPercent) {
+            cardTransparencyPercent?.let(::tintAlphaForTransparency)
+                ?: screenLuminance?.let { glassTintAlpha(screenTone, it) }
+                ?: 0.4f
+        }
+
         CompositionLocalProvider(
             LocalGlassBackdrop provides backdrop,
-            LocalCardTransparency provides cardTransparencyPercent,
+            LocalCardTintAlpha provides screenTintAlpha,
             LocalPrimaryTextColor provides primaryTextColor,
             LocalSecondaryTextColor provides secondaryTextColor,
         ) {
@@ -125,58 +140,61 @@ fun RouterOsCompactAppleScreen(
                 modifier = modifier
                     .fillMaxSize()
                     .background(RouterOsTheme.colors.bgRadialEdge)
-                    .onGloballyPositioned { backdrop?.rootCoordinates = it }
+                    .onGloballyPositioned { coordinates ->
+                        backdrop?.rootCoordinates = coordinates
+                        if (coordinates.size != rootSize) {
+                            rootSize = coordinates.size
+                        }
+                    }
             ) {
                 DashboardBackground(wallpaper)
 
                 // 背景与壁纸保持满屏静止，只平移前景内容（防烧屏），边缘不会露底。
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                        .burnInShift(),
-                    verticalArrangement = Arrangement.spacedBy(CardGap)
-                ) {
-                    // 每一排按背后壁纸的明暗统一选择深色或浅色玻璃。
-                    GlassToneGroup(headerScrim = true) {
-                        AppleHeaderBar(state)
-                    }
-
-                    GlassToneGroup(
+                val foreground: @Composable () -> Unit = {
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
+                            .fillMaxSize()
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .burnInShift(),
+                        verticalArrangement = Arrangement.spacedBy(CardGap)
                     ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(CardGap)
-                    ) {
-                        AppleTrafficCard(
-                            traffic = state.traffic,
-                            modifier = Modifier
-                                .weight(1.08f)
-                                .fillMaxHeight()
-                        )
-                        AppleQualityCard(
-                            quality = state.quality,
-                            modifier = Modifier
-                                .weight(0.92f)
-                                .fillMaxHeight()
-                        )
-                    }
-                    }
+                        HeaderScrimBox {
+                            AppleHeaderBar(state)
+                        }
 
-                    GlassToneGroup(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(68.dp),
-                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(CardGap)
+                        ) {
+                            AppleTrafficCard(
+                                traffic = state.traffic,
+                                modifier = Modifier
+                                    .weight(1.08f)
+                                    .fillMaxHeight()
+                            )
+                            AppleQualityCard(
+                                quality = state.quality,
+                                modifier = Modifier
+                                    .weight(0.92f)
+                                    .fillMaxHeight()
+                            )
+                        }
+
                         AppleSystemStrip(
                             system = state.system,
                             wan = state.wan,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(68.dp),
                         )
                     }
+                }
+                if (backdrop != null) {
+                    GlassToneProvider(screenTone) { foreground() }
+                } else {
+                    foreground()
                 }
             }
         }
@@ -206,22 +224,30 @@ private class GlassBackdrop(val wallpaper: DashboardWallpaper) {
             bottom = bounds.bottom,
         )
     }
+
+    fun fullScreenLuminance(rootSize: IntSize): RegionLuminance? =
+        wallpaper.luminanceMap.regionStats(
+            rootWidth = rootSize.width.toFloat(),
+            rootHeight = rootSize.height.toFloat(),
+            left = 0f,
+            top = 0f,
+            right = rootSize.width.toFloat(),
+            bottom = rootSize.height.toFloat(),
+        )
 }
 
-private val LocalGlassBackdrop = staticCompositionLocalOf<GlassBackdrop?> { null }
-private val LocalGlassTone = staticCompositionLocalOf { GlassTone.Dark }
-private val LocalCardTransparency = staticCompositionLocalOf<Int?> { null }
-private val LocalPrimaryTextColor = staticCompositionLocalOf<Color?> { null }
-private val LocalSecondaryTextColor = staticCompositionLocalOf<Color?> { null }
+private val LocalGlassBackdrop = compositionLocalOf<GlassBackdrop?> { null }
+private val LocalGlassTone = compositionLocalOf { GlassTone.Dark }
+private val LocalCardTintAlpha = compositionLocalOf { 0.4f }
+private val LocalPrimaryTextColor = compositionLocalOf<Color?> { null }
+private val LocalSecondaryTextColor = compositionLocalOf<Color?> { null }
 
 /**
- * 一排内容共用一种玻璃色调：按这一排背后的壁纸亮度，选择遮挡最少即可保证对比度的深/浅玻璃，
- * 并同步切换文字配色与文字光晕。[headerScrim] 为没有卡片的状态栏补一层按需的渐变托底。
+ * 为没有卡片底座的顶部状态栏补一层按需的渐变托底，色调与全屏玻璃保持一致。
  */
 @Composable
-private fun GlassToneGroup(
+private fun HeaderScrimBox(
     modifier: Modifier = Modifier,
-    headerScrim: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val backdrop = LocalGlassBackdrop.current
@@ -229,19 +255,17 @@ private fun GlassToneGroup(
         Box(modifier = modifier) { content() }
         return
     }
-    var tone by remember(backdrop) { mutableStateOf(GlassTone.Dark) }
+    val tone = LocalGlassTone.current
     var bounds by remember(backdrop) { mutableStateOf<Rect?>(null) }
     val luminance = remember(backdrop, bounds) { bounds?.let(backdrop::luminanceOf) }
-    val scrimAlpha = if (headerScrim && luminance != null) headerScrimAlpha(tone, luminance) else 0f
+    val scrimAlpha = if (luminance != null) headerScrimAlpha(tone, luminance) else 0f
     val scrimColor = glassTintColor(tone)
 
     Box(
         modifier = modifier
             .onGloballyPositioned { coordinates ->
                 val newBounds = backdrop.boundsOf(coordinates) ?: return@onGloballyPositioned
-                if (newBounds == bounds) return@onGloballyPositioned
-                bounds = newBounds
-                backdrop.luminanceOf(newBounds)?.let { tone = chooseGlassTone(it, tone) }
+                if (newBounds != bounds) bounds = newBounds
             }
             .drawBehind {
                 val area = bounds ?: return@drawBehind
@@ -264,7 +288,7 @@ private fun GlassToneGroup(
                 )
             }
     ) {
-        GlassToneProvider(tone) { content() }
+        content()
     }
 }
 
@@ -341,10 +365,13 @@ private fun DashboardBackground(wallpaper: DashboardWallpaper?) {
                 .background(ScrimColor.copy(alpha = wallpaperScrimAlpha(wallpaper.luminance)))
         )
     } else {
+        val defaultGradient = remember {
+            Brush.verticalGradient(listOf(Color(0xFF0F1116), Color(0xFF07080B)))
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Brush.verticalGradient(listOf(Color(0xFF0F1116), Color(0xFF07080B))))
+                .background(defaultGradient)
         )
     }
 }
@@ -358,14 +385,17 @@ private fun AppleBentoSurface(
     content: @Composable () -> Unit,
 ) {
     val backdrop = LocalGlassBackdrop.current
+    val tone = LocalGlassTone.current
+    val tintAlpha = LocalCardTintAlpha.current
     val surfaceModifier = if (backdrop == null) {
         Modifier
             .background(CardSurfaceSolid)
             .border(width = 1.dp, color = CardBorder, shape = CardShape)
     } else {
+        val borderBrush = remember(tone) { glassBorderBrush(tone) }
         Modifier
-            .glassBackground(backdrop, LocalGlassTone.current)
-            .border(width = 1.dp, brush = glassBorderBrush(LocalGlassTone.current), shape = CardShape)
+            .glassBackground(backdrop, tone, tintAlpha)
+            .border(width = 1.dp, brush = borderBrush, shape = CardShape)
     }
     Box(
         modifier = modifier
@@ -382,18 +412,20 @@ private fun AppleBentoSurface(
  * 着色强度按卡片背后的实际亮度计算，保证文字对比度的同时尽量透出壁纸。
  * 不依赖 RenderEffect，因此 Android 7 也能获得一致效果。
  */
-private fun Modifier.glassBackground(backdrop: GlassBackdrop, tone: GlassTone): Modifier = composed {
+private fun Modifier.glassBackground(
+    backdrop: GlassBackdrop,
+    tone: GlassTone,
+    tintAlpha: Float,
+): Modifier = composed {
     var bounds by remember(backdrop) { mutableStateOf<Rect?>(null) }
-    val userTransparency = LocalCardTransparency.current
-    val tintAlpha = remember(backdrop, bounds, tone, userTransparency) {
-        // 用户指定时直接使用（深/浅色调仍自动选择）；否则按背后亮度计算够用的着色。
-        userTransparency?.let(::tintAlphaForTransparency) ?: run {
-            val luminance = bounds?.let(backdrop::luminanceOf)
-            if (luminance == null) 0.4f else glassTintAlpha(tone, luminance)
-        }
-    }
     val tint = glassTintColor(tone).copy(alpha = tintAlpha)
     val sheen = if (tone == GlassTone.Light) 0.08f else 0.05f
+    val sheenBrush = remember(sheen) {
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = sheen),
+            0.45f to Color.Transparent,
+        )
+    }
     this
         .onGloballyPositioned { coordinates ->
             val newBounds = backdrop.boundsOf(coordinates) ?: return@onGloballyPositioned
@@ -407,12 +439,7 @@ private fun Modifier.glassBackground(backdrop: GlassBackdrop, tone: GlassTone): 
             }
             drawRect(tint)
             // 顶部一抹柔和高光，模拟玻璃受光，增加通透感。
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = sheen),
-                    0.45f to Color.Transparent,
-                ),
-            )
+            drawRect(brush = sheenBrush)
         }
 }
 
@@ -626,34 +653,13 @@ private fun HeaderMetric(label: String, value: String, valueColor: Color) {
 private fun ConnectionIndicator(connected: Boolean) {
     val colors = RouterOsTheme.colors
     val statusColor = if (connected) colors.statusOnline else colors.statusOffline
-    val transition = rememberInfiniteTransition(label = "status_pulse")
-    val pulse by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = EaseInOutSine),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse"
-    )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.size(12.dp)) {
             if (connected) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        // 在绘制阶段读取动画值，避免每帧重组
-                        .graphicsLayer {
-                            val scale = 1f + pulse
-                            scaleX = scale
-                            scaleY = scale
-                            alpha = 0.35f + 0.65f * pulse
-                        }
-                        .background(statusColor.copy(alpha = 0.3f), CircleShape)
-                )
+                OnlinePulseDot(statusColor)
             }
             Box(
                 modifier = Modifier
@@ -669,6 +675,32 @@ private fun ConnectionIndicator(connected: Boolean) {
             maxLines = 1
         )
     }
+}
+
+@Composable
+private fun OnlinePulseDot(color: Color) {
+    val transition = rememberInfiniteTransition(label = "status_pulse")
+    val pulse by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1400, easing = EaseInOutSine),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse"
+    )
+    Box(
+        modifier = Modifier
+            .size(8.dp)
+            // 在绘制阶段读取动画值，避免每帧重组
+            .graphicsLayer {
+                val scale = 1f + pulse
+                scaleX = scale
+                scaleY = scale
+                alpha = 0.35f + 0.65f * pulse
+            }
+            .background(color.copy(alpha = 0.3f), CircleShape)
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -687,7 +719,7 @@ private fun AppleTrafficCard(traffic: TrafficState, modifier: Modifier = Modifie
 
     AppleBentoSurface(modifier = modifier) {
         Column(modifier = Modifier.fillMaxSize()) {
-            CardTitle(icon = Icons.Rounded.SwapVert, title = "网络吞吐") {
+            CardTitle(icon = DashboardIcons.SwapVert, title = "网络吞吐") {
                 Label("${traffic.windowLabel} · 峰值 ${formatRate(peak).let { "${it.first} ${it.second}" }}")
             }
 
@@ -695,20 +727,18 @@ private fun AppleTrafficCard(traffic: TrafficState, modifier: Modifier = Modifie
 
             Row(modifier = Modifier.fillMaxWidth()) {
                 RateColumn(
-                    icon = Icons.Rounded.ArrowDownward,
+                    icon = DashboardIcons.ArrowDownward,
                     label = "下行",
                     bytesPerSecond = traffic.downloadBps,
                     totalBytes = traffic.downloadTotalBytes,
-                    capBps = traffic.downloadCapBps,
                     accent = colors.downloadAccent,
                     modifier = Modifier.weight(1f)
                 )
                 RateColumn(
-                    icon = Icons.Rounded.ArrowUpward,
+                    icon = DashboardIcons.ArrowUpward,
                     label = "上行",
                     bytesPerSecond = traffic.uploadBps,
                     totalBytes = traffic.uploadTotalBytes,
-                    capBps = traffic.uploadCapBps,
                     accent = colors.uploadAccent,
                     modifier = Modifier.weight(1f)
                 )
@@ -735,7 +765,6 @@ private fun RateColumn(
     label: String,
     bytesPerSecond: Long,
     totalBytes: Long,
-    capBps: Long?,
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
@@ -755,14 +784,7 @@ private fun RateColumn(
             Label(label, color = colors.textSecondary, size = 12.sp)
         }
         BigValue(value = value, unit = unit, unitColor = accent)
-        val detail = buildString {
-            if (capBps != null && capBps > 0) {
-                val percent = (bytesPerSecond * 100 / capBps).coerceIn(0, 999)
-                append("占用 $percent% · ")
-            }
-            append("累计 ${formatSize(totalBytes)}")
-        }
-        Label(detail)
+        Label("累计 ${formatSize(totalBytes)}")
     }
 }
 
@@ -784,6 +806,20 @@ private fun TrafficChart(
     val gridColor = colors.chartGridLine
     val axisColor = colors.chartBaseAxis
     val slots = maxOf(capacity, download.size, upload.size, 2)
+    val density = LocalDensity.current
+    val lineStroke = remember(density) {
+        Stroke(
+            width = with(density) { 1.6.dp.toPx() },
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        )
+    }
+    val downloadFillBrush = remember(downloadColor) {
+        Brush.verticalGradient(listOf(downloadColor.copy(alpha = 0.28f), downloadColor.copy(alpha = 0.02f)))
+    }
+    val downloadLinePath = remember { Path() }
+    val downloadAreaPath = remember { Path() }
+    val uploadLinePath = remember { Path() }
 
     Row(modifier = modifier) {
         Canvas(
@@ -791,14 +827,29 @@ private fun TrafficChart(
                 .weight(1f)
                 .fillMaxHeight()
         ) {
-            listOf(0.5f, 1f).forEach { fraction ->
-                val y = size.height * (1f - fraction)
-                drawDashedHorizontalLine(gridColor, 0f, size.width, y, 1f, 4.dp.toPx(), 4.dp.toPx())
-            }
+            val dash = 4.dp.toPx()
+            drawDashedHorizontalLine(gridColor, 0f, size.width, size.height * 0.5f, 1f, dash, dash)
+            drawDashedHorizontalLine(gridColor, 0f, size.width, 0f, 1f, dash, dash)
             drawLine(axisColor, Offset(0f, size.height), Offset(size.width, size.height), 1f)
 
-            drawSeries(download, slots, axisMax, downloadColor, fill = true)
-            drawSeries(upload, slots, axisMax, uploadColor, fill = false)
+            drawSeries(
+                values = download,
+                slots = slots,
+                axisMax = axisMax,
+                color = downloadColor,
+                stroke = lineStroke,
+                linePath = downloadLinePath,
+                areaPath = downloadAreaPath,
+                fillBrush = downloadFillBrush,
+            )
+            drawSeries(
+                values = upload,
+                slots = slots,
+                axisMax = axisMax,
+                color = uploadColor,
+                stroke = lineStroke,
+                linePath = uploadLinePath,
+            )
         }
 
         // 刻度放在独立留白中，避免文字覆盖曲线。
@@ -853,34 +904,29 @@ private fun DrawScope.drawSeries(
     slots: Int,
     axisMax: Double,
     color: Color,
-    fill: Boolean,
+    stroke: Stroke,
+    linePath: Path,
+    areaPath: Path? = null,
+    fillBrush: Brush? = null,
 ) {
     if (values.size < 2) return
     val step = size.width / (slots - 1)
     val startX = size.width - step * (values.size - 1)
-    val line = Path()
+    linePath.reset()
     values.forEachIndexed { index, value ->
         val x = startX + step * index
         val y = size.height * (1f - (value / axisMax).toFloat().coerceIn(0f, 1f))
-        if (index == 0) line.moveTo(x, y) else line.lineTo(x, y)
+        if (index == 0) linePath.moveTo(x, y) else linePath.lineTo(x, y)
     }
-    if (fill) {
-        val area = Path().apply {
-            addPath(line)
-            lineTo(size.width, size.height)
-            lineTo(startX, size.height)
-            close()
-        }
-        drawPath(
-            path = area,
-            brush = Brush.verticalGradient(listOf(color.copy(alpha = 0.28f), color.copy(alpha = 0.02f)))
-        )
+    if (areaPath != null && fillBrush != null) {
+        areaPath.reset()
+        areaPath.addPath(linePath)
+        areaPath.lineTo(size.width, size.height)
+        areaPath.lineTo(startX, size.height)
+        areaPath.close()
+        drawPath(path = areaPath, brush = fillBrush)
     }
-    drawPath(
-        path = line,
-        color = color,
-        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-    )
+    drawPath(path = linePath, color = color, style = stroke)
 }
 
 // ---------------------------------------------------------------------------
@@ -902,7 +948,7 @@ private fun AppleQualityCard(quality: QualityState, modifier: Modifier = Modifie
 
     AppleBentoSurface(modifier = modifier) {
         Column(modifier = Modifier.fillMaxSize()) {
-            CardTitle(icon = Icons.Rounded.Speed, title = "链路质量") {
+            CardTitle(icon = DashboardIcons.Speed, title = "链路质量") {
                 Box(
                     modifier = Modifier
                         .size(6.dp)
@@ -1084,6 +1130,24 @@ private fun LatencyTrendChart(values: List<Int>, color: Color, modifier: Modifie
         fontFamily = DashboardDisplayFontFamily,
     )
     val warningStyle = labelStyle.copy(color = colors.warningAccent.copy(alpha = 0.9f))
+    val warningLayout = remember(textMeasurer, warningStyle) {
+        textMeasurer.measure("80 ms", warningStyle)
+    }
+    val maxLabelLayout = remember(textMeasurer, axisMax, labelStyle) {
+        textMeasurer.measure("${axisMax.toInt()} ms", labelStyle)
+    }
+    val zeroLabelLayout = remember(textMeasurer, labelStyle) {
+        textMeasurer.measure("0 ms", labelStyle)
+    }
+    val density = LocalDensity.current
+    val lineStroke = remember(density) {
+        Stroke(
+            width = with(density) { 1.7.dp.toPx() },
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        )
+    }
+    val trendPath = remember { Path() }
 
     Canvas(modifier = modifier) {
         val gutter = 40.dp.toPx()
@@ -1095,17 +1159,6 @@ private fun LatencyTrendChart(values: List<Int>, color: Color, modifier: Modifie
         val chartHeight = chartBottom - chartTop
         fun yOf(ms: Float) = chartBottom - chartHeight * (ms / axisMax).coerceIn(0f, 1f)
 
-        fun label(text: String, y: Float, style: TextStyle) {
-            val layout = textMeasurer.measure(text, style)
-            drawText(
-                textLayoutResult = layout,
-                topLeft = Offset(
-                    chartWidth + labelGap,
-                    (y - layout.size.height / 2f).coerceIn(0f, size.height - layout.size.height),
-                ),
-            )
-        }
-
         // 0ms 基线、上限网格线、80ms 告警虚线
         drawLine(colors.progressTrack, Offset(0f, chartBottom), Offset(chartWidth, chartBottom), 1.dp.toPx())
         drawDashedHorizontalLine(
@@ -1113,7 +1166,6 @@ private fun LatencyTrendChart(values: List<Int>, color: Color, modifier: Modifie
         )
         val warningY = yOf(80f)
         // 阈值说明与虚线同一行："80 ms ------"，不与曲线和右侧刻度争位置
-        val warningLayout = textMeasurer.measure("80 ms", warningStyle)
         drawText(
             textLayoutResult = warningLayout,
             topLeft = Offset(0f, warningY - warningLayout.size.height / 2f),
@@ -1128,23 +1180,35 @@ private fun LatencyTrendChart(values: List<Int>, color: Color, modifier: Modifie
             3.dp.toPx(),
         )
 
-        label("${axisMax.toInt()} ms", chartTop, labelStyle)
-        label("0 ms", chartBottom, labelStyle)
+        drawText(
+            textLayoutResult = maxLabelLayout,
+            topLeft = Offset(
+                chartWidth + labelGap,
+                (chartTop - maxLabelLayout.size.height / 2f).coerceIn(0f, size.height - maxLabelLayout.size.height),
+            ),
+        )
+        drawText(
+            textLayoutResult = zeroLabelLayout,
+            topLeft = Offset(
+                chartWidth + labelGap,
+                (chartBottom - zeroLabelLayout.size.height / 2f).coerceIn(0f, size.height - zeroLabelLayout.size.height),
+            ),
+        )
 
         if (values.isEmpty()) return@Canvas
         val lastY = yOf(values.last().toFloat())
         if (values.size >= 2) {
             val step = chartWidth / (values.size - 1)
-            val path = Path()
+            trendPath.reset()
             values.forEachIndexed { index, value ->
                 val x = step * index
                 val y = yOf(value.toFloat())
-                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                if (index == 0) trendPath.moveTo(x, y) else trendPath.lineTo(x, y)
             }
             drawPath(
-                path = path,
+                path = trendPath,
                 color = color,
-                style = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                style = lineStroke,
             )
         }
         drawCircle(color = color, radius = 2.5.dp.toPx(), center = Offset(chartWidth, lastY))
@@ -1200,7 +1264,7 @@ private fun AppleSystemStrip(system: SystemState, wan: WanState, modifier: Modif
         val tile = Modifier.fillMaxHeight()
         ResourceMetric(
             title = "CPU",
-            icon = Icons.Rounded.Memory,
+            icon = DashboardIcons.Memory,
             percent = system.cpuPercent,
             detail = "${system.cpuCores} 核心",
             modifier = tile.weight(1f),
@@ -1208,14 +1272,14 @@ private fun AppleSystemStrip(system: SystemState, wan: WanState, modifier: Modif
         ResourceMetric(
             percent = system.ramPercent,
             title = "内存",
-            icon = Icons.Rounded.DeveloperBoard,
+            icon = DashboardIcons.DeveloperBoard,
             detail = "${formatCompactSize(system.ramUsedBytes)} / ${formatCompactSize(system.ramTotalBytes)}",
             modifier = tile.weight(1f),
         )
         ResourceMetric(
             percent = system.diskPercent,
             title = "存储",
-            icon = Icons.Rounded.Storage,
+            icon = DashboardIcons.Storage,
             detail = "${formatCompactSize(system.diskUsedBytes)} / ${formatCompactSize(system.diskTotalBytes)}",
             modifier = tile.weight(1f),
         )
@@ -1307,7 +1371,7 @@ private fun WanMetric(wan: WanState, modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                MetricTitle(icon = Icons.Rounded.Language, title = "WAN")
+                MetricTitle(icon = DashboardIcons.Language, title = "WAN")
                 Spacer(modifier = Modifier.weight(1f))
                 Box(
                     modifier = Modifier
@@ -1360,8 +1424,6 @@ private fun previewState(alert: Boolean = false): RouterOsDashboardState {
             downloadHistory = download,
             uploadHistory = upload,
             historyCapacity = 300,
-            downloadCapBps = 125_000_000L,
-            uploadCapBps = 6_250_000L,
         ),
         quality = QualityState(
             latencyMs = if (alert) 168 else 31,

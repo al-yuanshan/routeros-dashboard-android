@@ -41,6 +41,7 @@ import com.yuanshan.routeros.ui.RouterOsDashboardState
 import com.yuanshan.routeros.ui.SystemState
 import com.yuanshan.routeros.ui.TrafficState
 import com.yuanshan.routeros.ui.WanState
+import com.yuanshan.routeros.ui.boxBlur
 import com.yuanshan.routeros.viewmodel.RouterOsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -57,7 +58,6 @@ class MainActivity : BaseMonitorActivity() {
         // 超过 3 个刷新周期（至少 10 秒）没有新数据即视为过期。
         const val MIN_STALE_THRESHOLD_MS = 10_000L
         const val STALE_CONTENT_ALPHA = 0.55f
-        const val MBPS_TO_BYTES_PER_SECOND = 125_000L
         // 壁纸只需覆盖 1280×720 屏幕，按此上限降采样解码，避免大图在 2GB 设备上 OOM。
         const val WALLPAPER_MAX_EDGE_PX = 1280
         const val LUMINANCE_SAMPLE_SIZE = 24
@@ -79,6 +79,8 @@ class MainActivity : BaseMonitorActivity() {
     private var cardTransparency by mutableIntStateOf(CommonConfig.CARD_TRANSPARENCY_AUTO)
     private var primaryTextColor by mutableStateOf<ComposeColor?>(null)
     private var secondaryTextColor by mutableStateOf<ComposeColor?>(null)
+    private var pingTarget by mutableStateOf(RouterOSConfig.DEFAULT_PING_TARGET)
+    private var webAccessCode by mutableStateOf("")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         config = RouterOSConfig(this)
@@ -86,14 +88,18 @@ class MainActivity : BaseMonitorActivity() {
     }
 
     override fun configureMonitoring() {
+        val configuredPingTarget = config.pingTarget
+        val refreshIntervalMs = config.routerosRefreshInterval
         viewModel.configure(
             host = config.host,
             port = config.port,
             username = config.username,
             password = config.password,
-            pingTarget = config.pingTarget,
-            refreshIntervalMs = config.routerosRefreshInterval
+            pingTarget = configuredPingTarget,
+            refreshIntervalMs = refreshIntervalMs
         )
+        pingTarget = configuredPingTarget
+        webAccessCode = commonConfig.webAccessCode
         cardTransparency = commonConfig.cardTransparency
         primaryTextColor = commonConfig.primaryTextColor?.let(::parseComposeColor)
         secondaryTextColor = commonConfig.secondaryTextColor?.let(::parseComposeColor)
@@ -122,15 +128,16 @@ class MainActivity : BaseMonitorActivity() {
 
     @Composable
     override fun MonitorContent() {
-        val systemInfo by viewModel.systemInfo.collectAsStateWithLifecycle()
-        val connected by viewModel.isConnected.collectAsStateWithLifecycle()
-        val error by viewModel.errorMessage.collectAsStateWithLifecycle()
-        val histories by viewModel.speedHistory.collectAsStateWithLifecycle()
-        val speeds by viewModel.currentSpeed.collectAsStateWithLifecycle()
-        val capacity by viewModel.historyCapacity.collectAsStateWithLifecycle()
-        val latencyHistory by viewModel.latencyHistory.collectAsStateWithLifecycle()
-        val connectionHistory by viewModel.connectionHistory.collectAsStateWithLifecycle()
-        val lastSuccessAt by viewModel.lastSuccessAtMs.collectAsStateWithLifecycle()
+        val monitorState by viewModel.uiState.collectAsStateWithLifecycle()
+        val systemInfo = monitorState.systemInfo
+        val connected = monitorState.isConnected
+        val error = monitorState.errorMessage
+        val histories = monitorState.speedHistory
+        val speeds = monitorState.currentSpeed
+        val capacity = monitorState.historyCapacity
+        val latencyHistory = monitorState.latencyHistory
+        val connectionHistory = monitorState.connectionHistory
+        val lastSuccessAt = monitorState.lastSuccessAtMs
 
         // 刷新失败时各 Flow 不再变化，用 1 秒时钟驱动“数据 N 秒前”和访问码的显隐。
         var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -141,7 +148,7 @@ class MainActivity : BaseMonitorActivity() {
             }
         }
         val staleThresholdMs = maxOf(
-            viewModel.effectiveRefreshIntervalMs * 3,
+            monitorState.refreshIntervalMs * 3,
             MIN_STALE_THRESHOLD_MS,
         )
         // derivedStateOf 让每秒的时钟只在提示文字变化时才触发重组。
@@ -173,7 +180,7 @@ class MainActivity : BaseMonitorActivity() {
             },
             temperatureC = systemInfo.cpu.temperature.takeIf { it > 0f },
             accessHint = if (!connected || recentlyStarted) {
-                "访问码 ${commonConfig.webAccessCode}"
+                "访问码 $webAccessCode"
             } else {
                 null
             },
@@ -186,14 +193,12 @@ class MainActivity : BaseMonitorActivity() {
                 downloadHistory = history?.first.orEmpty(),
                 uploadHistory = history?.second.orEmpty(),
                 historyCapacity = capacity,
-                windowLabel = "近 ${(capacity * viewModel.effectiveRefreshIntervalMs / 60_000L).coerceAtLeast(1)} 分钟",
-                downloadCapBps = config.wanDownMbps.takeIf { it > 0 }?.let { it * MBPS_TO_BYTES_PER_SECOND },
-                uploadCapBps = config.wanUpMbps.takeIf { it > 0 }?.let { it * MBPS_TO_BYTES_PER_SECOND },
+                windowLabel = "近 ${(capacity * monitorState.refreshIntervalMs / 60_000L).coerceAtLeast(1)} 分钟",
             ),
             quality = QualityState(
                 latencyMs = systemInfo.routingMetrics.latencyMs,
                 packetLossPercent = systemInfo.routingMetrics.packetLossPercent,
-                pingTarget = config.pingTarget,
+                pingTarget = pingTarget,
                 latencyHistory = latencyHistory,
                 activeConnections = systemInfo.routingMetrics.activeConnections,
                 maxConnections = systemInfo.routingMetrics.maxConnections,
@@ -265,8 +270,8 @@ class MainActivity : BaseMonitorActivity() {
         small.getPixels(pixels, 0, width, 0, 0, width, height)
         val buffer = IntArray(pixels.size)
         repeat(BLUR_PASSES) {
-            boxBlur(pixels, buffer, width, height, horizontal = true)
-            boxBlur(buffer, pixels, width, height, horizontal = false)
+            boxBlur(pixels, buffer, width, height, BLUR_RADIUS_PX, horizontal = true)
+            boxBlur(buffer, pixels, width, height, BLUR_RADIUS_PX, horizontal = false)
         }
         val blurred = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         blurred.setPixels(pixels, 0, width, 0, 0, width, height)
@@ -279,29 +284,6 @@ class MainActivity : BaseMonitorActivity() {
         Canvas(result).drawBitmap(blurred, 0f, 0f, paint)
         blurred.recycle()
         return result
-    }
-
-    private fun boxBlur(src: IntArray, dst: IntArray, width: Int, height: Int, horizontal: Boolean) {
-        val lines = if (horizontal) height else width
-        val length = if (horizontal) width else height
-        for (line in 0 until lines) {
-            for (i in 0 until length) {
-                var r = 0
-                var g = 0
-                var b = 0
-                var count = 0
-                for (k in -BLUR_RADIUS_PX..BLUR_RADIUS_PX) {
-                    val j = (i + k).coerceIn(0, length - 1)
-                    val pixel = if (horizontal) src[line * width + j] else src[j * width + line]
-                    r += Color.red(pixel)
-                    g += Color.green(pixel)
-                    b += Color.blue(pixel)
-                    count++
-                }
-                val out = Color.rgb(r / count, g / count, b / count)
-                if (horizontal) dst[line * width + i] = out else dst[i * width + line] = out
-            }
-        }
     }
 
     /** 缩到极小尺寸后求平均相对亮度，足以判断整体明暗。 */

@@ -2,6 +2,7 @@ package com.yuanshan.routeros.viewmodel
 
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yuanshan.routeros.model.NetworkModel
@@ -16,6 +17,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+@Immutable
+data class RouterOsMonitorState(
+    val systemInfo: RouterOsSystemInfo = RouterOsSystemInfo(),
+    val isConnected: Boolean = false,
+    val errorMessage: String? = null,
+    val speedHistory: Map<String, Pair<List<Long>, List<Long>>> = emptyMap(),
+    val currentSpeed: Map<String, Pair<Long, Long>> = emptyMap(),
+    val historyCapacity: Int = RouterOsViewModel.MIN_HISTORY_SIZE,
+    val refreshIntervalMs: Long = 3_000L,
+    val latencyHistory: List<Int> = emptyList(),
+    val connectionHistory: List<Long> = emptyList(),
+    val lastSuccessAtMs: Long? = null,
+)
 
 /**
  * RouterOS 监控 ViewModel
@@ -34,57 +49,18 @@ class RouterOsViewModel : ViewModel() {
         /** 延迟和连接数曲线保留的探测点数（15 秒一次，约 15 分钟）。 */
         const val PROBE_HISTORY_SIZE = 60
 
-        private const val MIN_HISTORY_SIZE = 30
+        const val MIN_HISTORY_SIZE = 30
         private const val MAX_HISTORY_SIZE = 600
     }
 
     // RouterOS数据接口
     private val repository = RouterOsRepository()
 
-    // 网速历史记录的最大数据点数，按刷新间隔换算成 TRAFFIC_WINDOW_MS 的时间窗口
-    private val _historyCapacity = MutableStateFlow(MIN_HISTORY_SIZE)
-    val historyCapacity: StateFlow<Int> = _historyCapacity.asStateFlow()
-    private val maxHistorySize: Int
-        get() = _historyCapacity.value
-
     // 每个接口的速率估算器
     private val rateEstimators = mutableMapOf<String, CounterRateEstimator>()
 
-    // 网速历史数据 - 使用 Map 来存储每个接口的历史数据
-    private val _speedHistory =
-        MutableStateFlow<Map<String, Pair<List<Long>, List<Long>>>>(emptyMap())
-    val speedHistory: StateFlow<Map<String, Pair<List<Long>, List<Long>>>> =
-        _speedHistory.asStateFlow()
-
-    // 当前网速 - Map<接口名, Pair<rxSpeed, txSpeed>>
-    private val _currentSpeed = MutableStateFlow<Map<String, Pair<Long, Long>>>(emptyMap())
-    val currentSpeed: StateFlow<Map<String, Pair<Long, Long>>> = _currentSpeed.asStateFlow()
-
-    // 每次探测的延迟（成功时）和活跃连接数历史
-    private val _latencyHistory = MutableStateFlow<List<Int>>(emptyList())
-    val latencyHistory: StateFlow<List<Int>> = _latencyHistory.asStateFlow()
-    private val _connectionHistory = MutableStateFlow<List<Long>>(emptyList())
-    val connectionHistory: StateFlow<List<Long>> = _connectionHistory.asStateFlow()
-
-    // UI 状态
-    private val _systemInfo = MutableStateFlow(RouterOsSystemInfo())
-    val systemInfo: StateFlow<RouterOsSystemInfo> = _systemInfo.asStateFlow()
-
-    // 加载状态
-    private val _isLoading = MutableStateFlow(false)
-    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
-
-    // 错误信息
-    private val _errorMessage = MutableStateFlow<String?>(null)
-    val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
-
-    // 连接状态
-    private val _isConnected = MutableStateFlow(false)
-    val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
-
-    // 最近一次成功刷新的时间（SystemClock.elapsedRealtime），从未成功时为 null
-    private val _lastSuccessAtMs = MutableStateFlow<Long?>(null)
-    val lastSuccessAtMs: StateFlow<Long?> = _lastSuccessAtMs.asStateFlow()
+    private val _uiState = MutableStateFlow(RouterOsMonitorState())
+    val uiState: StateFlow<RouterOsMonitorState> = _uiState.asStateFlow()
 
     // 由独立探测协程更新的 Ping / 连接跟踪指标
     @Volatile
@@ -103,10 +79,6 @@ class RouterOsViewModel : ViewModel() {
         val username: String,
         val password: String,
     )
-
-    /** 当前生效的刷新间隔，用于判断数据是否过期。 */
-    val effectiveRefreshIntervalMs: Long
-        get() = refreshIntervalMs
 
     /**
      * 配置连接信息
@@ -140,7 +112,7 @@ class RouterOsViewModel : ViewModel() {
             configuredPingTarget = pingTarget
             repository.updatePingTarget(pingTarget)
             routingMetrics = RouterOsRoutingMetrics()
-            _latencyHistory.value = emptyList()
+            _uiState.update { it.copy(latencyHistory = emptyList()) }
         }
 
         if (refreshIntervalChanged) {
@@ -153,55 +125,70 @@ class RouterOsViewModel : ViewModel() {
 
     private fun resetCollectedData() {
         routingMetrics = RouterOsRoutingMetrics()
-        _latencyHistory.value = emptyList()
-        _connectionHistory.value = emptyList()
         // 连接切换后的计数器不属于同一采样序列，必须重新建立基线。
         rateEstimators.clear()
-        _speedHistory.value = emptyMap()
-        _currentSpeed.value = emptyMap()
+        _uiState.update {
+            it.copy(
+                latencyHistory = emptyList(),
+                connectionHistory = emptyList(),
+                speedHistory = emptyMap(),
+                currentSpeed = emptyMap(),
+            )
+        }
     }
 
     /**
      * 刷新一次数据。由唯一的自动刷新协程串行调用，避免慢网络下任务重叠。
      */
     private suspend fun refreshOnce(): Boolean {
-        val isFirstConnection = !_isConnected.value
-        if (isFirstConnection) {
-            _isLoading.value = true
-        }
-        _errorMessage.value = null
-
         val result = repository.getSystemInfo(routingMetrics)
         result.fold(
             onSuccess = { info ->
-                _systemInfo.value = info
-                _isConnected.value = true
-                _lastSuccessAtMs.value = SystemClock.elapsedRealtime()
-                clearError()
-                updateSpeedHistory(info.networks)
+                val now = SystemClock.elapsedRealtime()
+                _uiState.update { prev ->
+                    val (nextHistory, nextSpeed) = computeSpeedHistory(
+                        networks = info.networks,
+                        previousHistory = prev.speedHistory,
+                        maxHistorySize = prev.historyCapacity,
+                        nowMs = now,
+                    )
+                    prev.copy(
+                        systemInfo = info,
+                        isConnected = true,
+                        errorMessage = null,
+                        lastSuccessAtMs = now,
+                        speedHistory = nextHistory,
+                        currentSpeed = nextSpeed,
+                    )
+                }
             },
             onFailure = { error ->
-                _isConnected.value = false
-                _errorMessage.value = error.message
-                    ?: "无法连接到 RouterOS 设备，请检查网络和连接配置"
+                _uiState.update { prev ->
+                    prev.copy(
+                        isConnected = false,
+                        errorMessage = error.message
+                            ?: "无法连接到 RouterOS 设备，请检查网络和连接配置",
+                    )
+                }
                 Log.w(TAG, "数据刷新失败，稍后重试: ${error.message}")
                 repository.resetMainConnection()
             }
         )
 
-        if (isFirstConnection) {
-            _isLoading.value = false
-        }
         return result.isSuccess
     }
 
     /**
-     * 更新网速和历史曲线。速率由滑动窗口估算，首个样本不计入历史。
+     * 计算网速和历史曲线。速率由滑动窗口估算，首个样本不计入历史。
      */
-    private fun updateSpeedHistory(networks: List<NetworkModel>) {
-        val currentHistory = _speedHistory.value.toMutableMap()
+    private fun computeSpeedHistory(
+        networks: List<NetworkModel>,
+        previousHistory: Map<String, Pair<List<Long>, List<Long>>>,
+        maxHistorySize: Int,
+        nowMs: Long,
+    ): Pair<Map<String, Pair<List<Long>, List<Long>>>, Map<String, Pair<Long, Long>>> {
+        val currentHistory = previousHistory.toMutableMap()
         val currentSpeeds = mutableMapOf<String, Pair<Long, Long>>()
-        val now = SystemClock.elapsedRealtime()
         val activeInterfaces = networks.mapTo(mutableSetOf()) { it.interfaceName }
 
         // 接口被删除或改名时及时释放对应历史，避免 Map 长期增长。
@@ -211,7 +198,7 @@ class RouterOsViewModel : ViewModel() {
         networks.forEach { network ->
             val name = network.interfaceName
             val estimator = rateEstimators.getOrPut(name) { CounterRateEstimator() }
-            val rate = estimator.add(now, network.rxBytes, network.txBytes) ?: return@forEach
+            val rate = estimator.add(nowMs, network.rxBytes, network.txBytes) ?: return@forEach
             val (rxHistory, txHistory) = currentHistory[name] ?: (emptyList<Long>() to emptyList())
             currentHistory[name] =
                 (rxHistory + rate.first).takeLast(maxHistorySize) to
@@ -219,15 +206,7 @@ class RouterOsViewModel : ViewModel() {
             currentSpeeds[name] = rate
         }
 
-        _speedHistory.value = currentHistory
-        _currentSpeed.value = currentSpeeds
-    }
-
-    /**
-     * 开始自动刷新数据
-     */
-    fun startAutoRefresh(intervalMs: Long = 3000L) {
-        startDataRefresh(intervalMs)
+        return currentHistory to currentSpeeds
     }
 
     private fun startDataRefresh(intervalMs: Long) {
@@ -254,8 +233,14 @@ class RouterOsViewModel : ViewModel() {
 
     private fun updateRefreshInterval(intervalMs: Long) {
         refreshIntervalMs = intervalMs.coerceAtLeast(MIN_REFRESH_INTERVAL_MS)
-        _historyCapacity.value = (TRAFFIC_WINDOW_MS / refreshIntervalMs).toInt()
+        val capacity = (TRAFFIC_WINDOW_MS / refreshIntervalMs).toInt()
             .coerceIn(MIN_HISTORY_SIZE, MAX_HISTORY_SIZE)
+        _uiState.update {
+            it.copy(
+                refreshIntervalMs = refreshIntervalMs,
+                historyCapacity = capacity,
+            )
+        }
     }
 
     /**
@@ -267,12 +252,16 @@ class RouterOsViewModel : ViewModel() {
             while (isActive) {
                 val metrics = repository.probeRoutingMetrics()
                 routingMetrics = metrics
-                _systemInfo.update { it.copy(routingMetrics = metrics) }
-                metrics.latencyMs?.let { latency ->
-                    _latencyHistory.update { (it + latency).takeLast(PROBE_HISTORY_SIZE) }
-                }
-                metrics.activeConnections?.let { count ->
-                    _connectionHistory.update { (it + count).takeLast(PROBE_HISTORY_SIZE) }
+                _uiState.update { prev ->
+                    prev.copy(
+                        systemInfo = prev.systemInfo.copy(routingMetrics = metrics),
+                        latencyHistory = metrics.latencyMs?.let {
+                            (prev.latencyHistory + it).takeLast(PROBE_HISTORY_SIZE)
+                        } ?: prev.latencyHistory,
+                        connectionHistory = metrics.activeConnections?.let {
+                            (prev.connectionHistory + it).takeLast(PROBE_HISTORY_SIZE)
+                        } ?: prev.connectionHistory,
+                    )
                 }
                 delay(ROUTING_PROBE_INTERVAL_MS)
             }
@@ -287,13 +276,12 @@ class RouterOsViewModel : ViewModel() {
         refreshJob = null
         probeJob?.cancel()
         probeJob = null
-        _isLoading.value = false
     }
 
     fun stopMonitoring() {
         stopAutoRefresh()
         repository.closeConnection()
-        _isConnected.value = false
+        _uiState.update { it.copy(isConnected = false) }
     }
 
 
@@ -306,24 +294,9 @@ class RouterOsViewModel : ViewModel() {
     }
 
     /**
-     *  设置未知错误信息
-     */
-
-    fun unkonwError() {
-        _errorMessage.value = "未知错误"
-    }
-
-    /**
-     *设置连接错误信息
-     */
-    fun connectionError() {
-        _errorMessage.value = "无法连接到RouterOS设备,请检查网络和连接配置"
-    }
-
-    /**
      * 清除错误信息
      */
     fun clearError() {
-        _errorMessage.value = null
+        _uiState.update { it.copy(errorMessage = null) }
     }
 }

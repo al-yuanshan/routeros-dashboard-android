@@ -38,10 +38,7 @@ dependencies {
     api(libs.androidx.ui.graphics)
     api(libs.androidx.ui.tooling.preview)
     api(libs.androidx.material3)
-    api(libs.androidx.material.icons.extended)
 
-
-    api("org.nanohttpd:nanohttpd:2.3.1")
-    implementation("com.google.code.gson:gson:2.10.1")
-
+    api(libs.nanohttpd)
+    implementation(libs.gson)
 }

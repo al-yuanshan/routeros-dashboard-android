@@ -15,8 +15,6 @@ class CommonConfig(private val context: Context) {
         Context.MODE_PRIVATE
     )
 
-    private val TAG = "CommonConfig"
-
     // 配置键和默认值
     companion object {
         private const val KEY_SCREEN_BRIGHTNESS = "screen_brightness"
@@ -24,7 +22,6 @@ class CommonConfig(private val context: Context) {
         private const val KEY_NIGHT_BRIGHTNESS = "night_brightness"
         private const val KEY_NIGHT_BRIGHTNESS_START = "night_brightness_start"
         private const val KEY_NIGHT_BRIGHTNESS_END = "night_brightness_end"
-        private const val KEY_ENABLE_WEB_SERVER = "enable_web_server"
         private const val KEY_CARD_TRANSPARENCY = "card_transparency"
         private const val KEY_PRIMARY_TEXT_COLOR = "primary_text_color"
         private const val KEY_SECONDARY_TEXT_COLOR = "secondary_text_color"
@@ -34,7 +31,6 @@ class CommonConfig(private val context: Context) {
         private const val DEFAULT_NIGHT_BRIGHTNESS = 20
         private const val DEFAULT_NIGHT_BRIGHTNESS_START = "22:00"
         private const val DEFAULT_NIGHT_BRIGHTNESS_END = "07:00"
-        private const val DEFAULT_ENABLE_WEB_SERVER = true  // 默认启用 Web 服务
 
         /** 卡片透明度取值：AUTO 表示按壁纸亮度自动计算；手动取值 0（不透明）～MAX。 */
         const val CARD_TRANSPARENCY_AUTO = -1
@@ -109,10 +105,6 @@ class CommonConfig(private val context: Context) {
     var secondaryTextColor: String?
         get() = normalizeHexColor(prefs.getString(KEY_SECONDARY_TEXT_COLOR, null))
         set(value) = updateOptionalColor(KEY_SECONDARY_TEXT_COLOR, value)
-
-    var enableWebServer: Boolean
-        get() = prefs.getBoolean(KEY_ENABLE_WEB_SERVER, DEFAULT_ENABLE_WEB_SERVER)
-        set(value) = prefs.edit().putBoolean(KEY_ENABLE_WEB_SERVER, value).apply()
 
     /**
      * Web 配置服务访问码。首次读取时随机生成并持久化，设备屏幕会在未连接时展示它。

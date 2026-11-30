@@ -75,4 +75,24 @@ class GlassMaterialTest {
         assertEquals(0f, tintAlphaForTransparency(150), 0.001f)
         assertEquals(1f, tintAlphaForTransparency(-5), 0.001f)
     }
+
+    @Test
+    fun brightWallpaper_withLightCustomText_locksToDarkGlass() {
+        val brightBg = RegionLuminance(mean = 0.75f, low = 0.6f, high = 0.9f)
+        assertEquals(GlassTone.Dark, chooseScreenGlassTone(brightBg, 0xFFFFFFFF.toInt()))
+    }
+
+    @Test
+    fun darkWallpaper_withDarkCustomText_locksToLightGlass() {
+        val darkBg = RegionLuminance(mean = 0.03f, low = 0.01f, high = 0.06f)
+        assertEquals(GlassTone.Light, chooseScreenGlassTone(darkBg, 0xFF1C1C1E.toInt()))
+    }
+
+    @Test
+    fun noCustomText_delegatesToWallpaperLuminance() {
+        val brightBg = RegionLuminance(mean = 0.75f, low = 0.6f, high = 0.9f)
+        val darkBg = RegionLuminance(mean = 0.03f, low = 0.01f, high = 0.06f)
+        assertEquals(chooseGlassTone(brightBg), chooseScreenGlassTone(brightBg, null))
+        assertEquals(chooseGlassTone(darkBg), chooseScreenGlassTone(darkBg, null))
+    }
 }

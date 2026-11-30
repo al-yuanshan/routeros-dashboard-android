@@ -1,5 +1,6 @@
 package com.yuanshan.routeros.ui
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import java.util.Locale
 import kotlin.math.floor
@@ -9,6 +10,7 @@ import kotlin.math.pow
 /**
  * 仪表盘渲染所需的全部数据。数值保持原始单位，格式化在界面层完成。
  */
+@Immutable
 data class RouterOsDashboardState(
     val deviceName: String = "RouterOS",
     val version: String = "",
@@ -24,6 +26,7 @@ data class RouterOsDashboardState(
     val wan: WanState = WanState(),
 )
 
+@Immutable
 data class TrafficState(
     val downloadBps: Long = 0L,
     val uploadBps: Long = 0L,
@@ -34,11 +37,9 @@ data class TrafficState(
     /** 曲线窗口能容纳的点数；历史不足时曲线靠右对齐。 */
     val historyCapacity: Int = 30,
     val windowLabel: String = "近 5 分钟",
-    /** 签约带宽（字节/秒），未配置为 null。 */
-    val downloadCapBps: Long? = null,
-    val uploadCapBps: Long? = null,
 )
 
+@Immutable
 data class QualityState(
     val latencyMs: Int? = null,
     val packetLossPercent: Int? = null,
@@ -49,6 +50,7 @@ data class QualityState(
     val connectionHistory: List<Long> = emptyList(),
 )
 
+@Immutable
 data class SystemState(
     val cpuPercent: Int = 0,
     val cpuCores: Int = 1,
@@ -60,6 +62,7 @@ data class SystemState(
     val diskTotalBytes: Long = 0L,
 )
 
+@Immutable
 data class WanState(
     val interfaceName: String? = null,
     val ipAddress: String? = null,
@@ -75,6 +78,7 @@ data class WanState(
  * @param luminance 平均相对亮度，0 为全黑、1 为全白，用于背景整体压暗。
  * @param luminanceMap 模糊小图逐像素亮度，用于判断每块玻璃背后的明暗。
  */
+@Immutable
 class DashboardWallpaper(
     val image: ImageBitmap,
     val blurred: ImageBitmap,
@@ -122,28 +126,29 @@ internal fun niceCeiling(value: Double): Double {
     return niceFraction * base
 }
 
+private val RATE_UNITS = arrayOf("B/s", "KB/s", "MB/s", "GB/s")
+private val SIZE_UNITS = arrayOf("B", "KB", "MB", "GB", "TB", "PB")
+
 /** 网速：十进制单位、三位有效数字，宽度稳定，例如 "8.42 MB/s"、"512 KB/s"。 */
 internal fun formatRate(bytesPerSecond: Long): Pair<String, String> {
-    val units = listOf("B/s", "KB/s", "MB/s", "GB/s")
     var value = bytesPerSecond.coerceAtLeast(0L).toDouble()
     var unit = 0
-    while (value >= 999.5 && unit < units.lastIndex) {
+    while (value >= 999.5 && unit < RATE_UNITS.lastIndex) {
         value /= 1000.0
         unit++
     }
-    return formatSignificant(value) to units[unit]
+    return formatSignificant(value) to RATE_UNITS[unit]
 }
 
 /** 容量：二进制单位、三位有效数字，例如 "92.2 GB"。 */
 internal fun formatSize(bytes: Long): String {
-    val units = listOf("B", "KB", "MB", "GB", "TB", "PB")
     var value = bytes.coerceAtLeast(0L).toDouble()
     var unit = 0
-    while (value >= 1023.5 && unit < units.lastIndex) {
+    while (value >= 1023.5 && unit < SIZE_UNITS.lastIndex) {
         value /= 1024.0
         unit++
     }
-    return "${formatSignificant(value)} ${units[unit]}"
+    return "${formatSignificant(value)} ${SIZE_UNITS[unit]}"
 }
 
 /** 底部窄栏容量：保留有效小数，但省略没有信息量的末尾零。 */

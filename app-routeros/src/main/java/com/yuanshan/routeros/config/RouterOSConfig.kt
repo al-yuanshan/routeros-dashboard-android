@@ -14,8 +14,6 @@ class RouterOSConfig(private val context: Context) {
         Context.MODE_PRIVATE
     )
 
-    private val TAG = "RouterOSConfig"
-
     // 配置键和默认值
     companion object {
         const val KEY_HOST = "host"
@@ -33,10 +31,6 @@ class RouterOSConfig(private val context: Context) {
         const val DEFAULT_PING_TARGET = "223.5.5.5"
         const val DEFAULT_REFRESH_INTERVAL = 1_000L
         const val MIN_REFRESH_INTERVAL = 100L
-
-        const val KEY_WAN_DOWN_MBPS = "wan_down_mbps"
-        const val KEY_WAN_UP_MBPS = "wan_up_mbps"
-        const val MAX_BANDWIDTH_MBPS = 100_000
 
         // 旧版多主题时代的键，仅用于清理
         private const val LEGACY_KEY_DASHBOARD_STYLE = "dashboard_style"
@@ -84,18 +78,5 @@ class RouterOSConfig(private val context: Context) {
             .coerceAtLeast(MIN_REFRESH_INTERVAL)
         set(value) = prefs.edit()
             .putLong(KEY_REFRESH_INTERVAL, value.coerceAtLeast(MIN_REFRESH_INTERVAL))
-            .apply()
-
-    // 宽带签约带宽（Mbps），用于显示占用率；0 表示不显示
-    var wanDownMbps: Int
-        get() = prefs.getInt(KEY_WAN_DOWN_MBPS, 0).coerceIn(0, MAX_BANDWIDTH_MBPS)
-        set(value) = prefs.edit()
-            .putInt(KEY_WAN_DOWN_MBPS, value.coerceIn(0, MAX_BANDWIDTH_MBPS))
-            .apply()
-
-    var wanUpMbps: Int
-        get() = prefs.getInt(KEY_WAN_UP_MBPS, 0).coerceIn(0, MAX_BANDWIDTH_MBPS)
-        set(value) = prefs.edit()
-            .putInt(KEY_WAN_UP_MBPS, value.coerceIn(0, MAX_BANDWIDTH_MBPS))
             .apply()
 }

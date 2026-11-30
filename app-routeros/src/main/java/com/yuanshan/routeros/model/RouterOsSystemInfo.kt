@@ -65,7 +65,5 @@ data class NetworkModel(
     val ipAddress: String = "",      // IP地址
     val rxBytes: Long = 0L,          // 接收字节数
     val txBytes: Long = 0L,          // 发送字节数
-    val rxSpeed: Long = 0L,          // 接收速度 (bytes/s)
-    val txSpeed: Long = 0L,          // 发送速度 (bytes/s)
     val running: Boolean = false     // 接口是否运行中
 )

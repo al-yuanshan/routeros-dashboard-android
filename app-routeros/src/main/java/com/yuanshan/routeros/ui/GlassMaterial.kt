@@ -146,6 +146,22 @@ internal fun chooseGlassTone(background: RegionLuminance, current: GlassTone = G
     return if (lightCost < darkCost) GlassTone.Light else GlassTone.Dark
 }
 
+/**
+ * 全屏统一玻璃色调：用户指定了浅色主文字时锁定深色玻璃，指定了深色主文字时锁定浅色玻璃；
+ * 未指定自定义文字色时按整屏壁纸亮度自动选择。
+ */
+internal fun chooseScreenGlassTone(
+    background: RegionLuminance,
+    primaryTextColorArgb: Int?,
+    current: GlassTone = GlassTone.Dark,
+): GlassTone {
+    if (primaryTextColorArgb != null) {
+        val textLuminance = LuminanceMap.relativeLuminance(primaryTextColorArgb)
+        return if (textLuminance >= 0.35f) GlassTone.Dark else GlassTone.Light
+    }
+    return chooseGlassTone(background, current)
+}
+
 /** 用户设定的透明度百分比（0 不透明～100 全透明）转换为着色强度。 */
 internal fun tintAlphaForTransparency(percent: Int): Float =
     1f - percent.coerceIn(0, 100) / 100f

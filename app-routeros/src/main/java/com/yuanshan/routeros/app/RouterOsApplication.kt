@@ -31,32 +31,16 @@ class RouterOsApplication : Application() {
                         config.routerosRefreshInterval,
                         "number"
                     ),
-                    ConfigField(
-                        "wanDownMbps",
-                        "下行签约带宽（Mbps，0 表示不显示占用率）",
-                        config.wanDownMbps,
-                        "number"
-                    ),
-                    ConfigField(
-                        "wanUpMbps",
-                        "上行签约带宽（Mbps，0 表示不显示占用率）",
-                        config.wanUpMbps,
-                        "number"
-                    ),
-                    ConfigField("screenBrightness", "日间亮度（1-100）", common.screenBrightness, "number"),
+                    ConfigField("screenBrightness", "日间亮度", common.screenBrightness, "range"),
                     ConfigField(
                         "brightnessScheduleEnabled",
-                        "定时亮度",
+                        "定时夜间调暗",
                         common.brightnessScheduleEnabled,
-                        "select",
-                        listOf(
-                            com.yuanshan.core.service.ConfigOption("false", "关闭"),
-                            com.yuanshan.core.service.ConfigOption("true", "开启"),
-                        )
+                        "toggle",
                     ),
-                    ConfigField("nightBrightness", "夜间亮度（1-100）", common.nightBrightness, "number"),
                     ConfigField("nightBrightnessStart", "夜间模式开始", common.nightBrightnessStart, "time"),
                     ConfigField("nightBrightnessEnd", "夜间模式结束", common.nightBrightnessEnd, "time"),
+                    ConfigField("nightBrightness", "夜间亮度", common.nightBrightness, "range"),
                     ConfigField(
                         "cardTransparency",
                         "卡片透明度（仅自定义壁纸生效，越高越通透）",
@@ -94,19 +78,17 @@ class RouterOsApplication : Application() {
             },
             updateConfig = { values ->
                 values["host"]?.toString()?.let { config.host = it }
-                (values["port"] as? Double)?.toInt()?.let { config.port = it }
+                values["port"]?.toString()?.toDoubleOrNull()?.toInt()?.let { config.port = it }
                 values["username"]?.toString()?.let { config.username = it }
                 values["password"]?.toString()?.let { config.password = it }
                 values["pingTarget"]?.toString()?.let { config.pingTarget = it }
-                (values["refreshInterval"] as? Double)?.toLong()
+                values["refreshInterval"]?.toString()?.toDoubleOrNull()?.toLong()
                     ?.let { config.routerosRefreshInterval = it }
-                (values["wanDownMbps"] as? Double)?.toInt()?.let { config.wanDownMbps = it }
-                (values["wanUpMbps"] as? Double)?.toInt()?.let { config.wanUpMbps = it }
-                (values["screenBrightness"] as? Double)?.toInt()
+                values["screenBrightness"]?.toString()?.toDoubleOrNull()?.toInt()
                     ?.let { common.screenBrightness = it }
                 values["brightnessScheduleEnabled"]?.toString()?.toBooleanStrictOrNull()
                     ?.let { common.brightnessScheduleEnabled = it }
-                (values["nightBrightness"] as? Double)?.toInt()
+                values["nightBrightness"]?.toString()?.toDoubleOrNull()?.toInt()
                     ?.let { common.nightBrightness = it }
                 values["nightBrightnessStart"]?.toString()?.let { common.nightBrightnessStart = it }
                 values["nightBrightnessEnd"]?.toString()?.let { common.nightBrightnessEnd = it }

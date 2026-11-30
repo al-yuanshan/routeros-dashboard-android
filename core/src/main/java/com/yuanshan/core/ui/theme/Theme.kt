@@ -10,8 +10,7 @@ private val LightColorScheme = lightColorScheme(
     secondary = PurpleGrey40,
     tertiary = Pink40,
 
-    // 关键：把 background/surface 从默认“偏白”拉回到更中性的淡色，配合渐变背景更像玻璃雾化
-    // 注意：真正的渐变来自 FreshGradientBackground，这里主要是避免 Material3 默认 surface 覆盖导致“白一块”
+    // 避免 Material3 默认的白色 background/surface 覆盖底色
     background = Color(0x00FFFFFF),
     surface = Color(0x00FFFFFF),
     onBackground = Color(0xFF0F172A),
